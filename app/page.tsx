@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   categories,
   classifyMessage,
@@ -21,70 +21,114 @@ import {
 } from "@/lib/helpdesk";
 
 const storageKey = "formsteinHelpdeskItems";
+const themeKey   = "formsteinTheme";
 
 type TypeChoice = Category | "Auto";
 
 interface JudgeSteps {
   demoLoaded: boolean;
-  added: boolean;
-  reviewed: boolean;
-  copied: boolean;
+  added:      boolean;
+  reviewed:   boolean;
+  copied:     boolean;
+}
+
+interface Toast {
+  id:   string;
+  text: string;
+  icon: string;
+  leaving: boolean;
 }
 
 const sampleByStatus: Record<Status, Omit<HelpdeskItem, "id" | "createdAt" | "status">> = {
   New: {
-    name: "Noor Fatima",
-    contact: "noor@example.com",
-    category: "Support",
-    urgency: "High",
+    name: "Noor Fatima", contact: "noor@example.com", category: "Support", urgency: "High",
     message: "The payment page failed today and I need help with my order."
   },
   "In progress": {
-    name: "Hamza Ali",
-    contact: "hamza@example.com",
-    category: "Order",
-    urgency: "Normal",
+    name: "Hamza Ali", contact: "hamza@example.com", category: "Order", urgency: "Normal",
     message: "Please confirm the price and delivery time for a single bed."
   },
   Waiting: {
-    name: "Iqra Shah",
-    contact: "iqra@example.com",
-    category: "School",
-    urgency: "Normal",
+    name: "Iqra Shah", contact: "iqra@example.com", category: "School", urgency: "Normal",
     message: "Please share the exam result date for class six."
   },
   Done: {
-    name: "Danish Raza",
-    contact: "danish@example.com",
-    category: "General",
-    urgency: "Low",
+    name: "Danish Raza", contact: "danish@example.com", category: "General", urgency: "Low",
     message: "Thank you. My question about office timing is solved."
   }
 };
 
+const statusDotClass: Record<Status, string> = {
+  "New":         "dot-New",
+  "In progress": "dot-InProgress",
+  "Waiting":     "dot-Waiting",
+  "Done":        "dot-Done"
+};
+
+const catClass: Record<Category, string> = {
+  School:  "catSchool",
+  Order:   "catOrder",
+  Support: "catSupport",
+  General: "catGeneral"
+};
+
+const urgClass: Record<Urgency, string> = {
+  Low:    "urgLow",
+  Normal: "urgNormal",
+  High:   "urgHigh",
+  Urgent: "urgUrgent"
+};
+
+const catEmoji: Record<Category, string> = {
+  School:  "🎓",
+  Order:   "📦",
+  Support: "🛠",
+  General: "💬"
+};
+
+function scoreColorClass(score: number): string {
+  if (score >= 70) return "scoreHigh";
+  if (score >= 40) return "scoreMid";
+  return "scoreLow";
+}
+
 export default function Home() {
-  const [items, setItems] = useState<HelpdeskItem[]>(() => demoItems());
-  const [name, setName] = useState("");
-  const [contact, setContact] = useState("");
-  const [typeChoice, setTypeChoice] = useState<TypeChoice>("Auto");
-  const [urgency, setUrgency] = useState<Urgency>("Normal");
-  const [message, setMessage] = useState("");
-  const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState<Category | "All">("All");
-  const [notice, setNotice] = useState("Demo data is ready. Add a request or copy a suggested reply to test the board.");
-  const [judgeSteps, setJudgeSteps] = useState<JudgeSteps>({ demoLoaded: true, added: false, reviewed: true, copied: false });
+  const [items,         setItems]         = useState<HelpdeskItem[]>(() => demoItems());
+  const [name,          setName]          = useState("");
+  const [contact,       setContact]       = useState("");
+  const [typeChoice,    setTypeChoice]    = useState<TypeChoice>("Auto");
+  const [urgency,       setUrgency]       = useState<Urgency>("Normal");
+  const [message,       setMessage]       = useState("");
+  const [search,        setSearch]        = useState("");
+  const [categoryFilter,setCategoryFilter]= useState<Category | "All">("All");
+  const [judgeSteps,    setJudgeSteps]    = useState<JudgeSteps>(
+    { demoLoaded: true, added: false, reviewed: true, copied: false }
+  );
+  const [toasts,        setToasts]        = useState<Toast[]>([]);
+  const [darkMode,      setDarkMode]      = useState(false);
+  const [activeTab,     setActiveTab]     = useState<Status>("New");
   const fileRef = useRef<HTMLInputElement | null>(null);
 
+  /* ── Persist theme ── */
+  useEffect(() => {
+    const saved = window.localStorage.getItem(themeKey);
+    if (saved === "dark") setDarkMode(true);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset["theme"] = darkMode ? "dark" : "light";
+    window.localStorage.setItem(themeKey, darkMode ? "dark" : "light");
+  }, [darkMode]);
+
+  /* ── Persist board ── */
   useEffect(() => {
     const saved = window.localStorage.getItem(storageKey);
     if (saved) {
       try {
         const parsed = JSON.parse(saved) as HelpdeskItem[];
         setItems(parsed);
-        setJudgeSteps((current) => ({ ...current, demoLoaded: parsed.length > 0, reviewed: parsed.length > 0 }));
-      } catch {
-        setItems(demoItems());
-      }
+        setJudgeSteps(c => ({ ...c, demoLoaded: parsed.length > 0, reviewed: parsed.length > 0 }));
+      } catch { setItems(demoItems()); }
     }
   }, []);
 
@@ -92,331 +136,466 @@ export default function Home() {
     window.localStorage.setItem(storageKey, JSON.stringify(items));
   }, [items]);
 
+  /* ── Toast ── */
+  const toast = useCallback((text: string, icon = "✓") => {
+    const id = makeId();
+    setToasts(t => [...t, { id, text, icon, leaving: false }]);
+    setTimeout(() => {
+      setToasts(t => t.map(x => x.id === id ? { ...x, leaving: true } : x));
+      setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 220);
+    }, 2800);
+  }, []);
+
+  /* ── Visible items ── */
   const visibleItems = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const q = search.trim().toLowerCase();
     return items
-      .filter((item) => categoryFilter === "All" || item.category === categoryFilter)
-      .filter((item) => {
-        if (!query) return true;
-        return [item.name, item.contact, item.category, item.message, item.status].join(" ").toLowerCase().includes(query);
+      .filter(i => categoryFilter === "All" || i.category === categoryFilter)
+      .filter(i => {
+        if (!q) return true;
+        return [i.name, i.contact, i.category, i.message, i.status].join(" ").toLowerCase().includes(q);
       })
       .sort((a, b) => priorityScore(b) - priorityScore(a));
   }, [items, search, categoryFilter]);
 
-  const stats = useMemo(() => {
-    return {
-      total: items.length,
-      high: items.filter((item) => priorityScore(item) >= 70 && item.status !== "Done").length,
-      waiting: items.filter((item) => item.status === "Waiting").length,
-      done: items.filter((item) => item.status === "Done").length
-    };
-  }, [items]);
+  /* ── Stats ── */
+  const stats = useMemo(() => ({
+    total:   items.length,
+    high:    items.filter(i => priorityScore(i) >= 70 && i.status !== "Done").length,
+    waiting: items.filter(i => i.status === "Waiting").length,
+    done:    items.filter(i => i.status === "Done").length
+  }), [items]);
 
-  function markJudgeStep(step: keyof JudgeSteps) {
-    setJudgeSteps((current) => ({ ...current, [step]: true }));
+  function markJudge(step: keyof JudgeSteps) {
+    setJudgeSteps(c => ({ ...c, [step]: true }));
   }
 
-  function addItem(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const cleanMessage = message.trim();
-    if (!name.trim() || !contact.trim() || !cleanMessage) {
-      setNotice("Please add name, contact, and message before saving.");
+  /* ── Add item ── */
+  function addItem(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const cleanMsg = message.trim();
+    if (!name.trim() || !contact.trim() || !cleanMsg) {
+      toast("Please fill in name, contact, and message.", "⚠");
       return;
     }
     const item: HelpdeskItem = {
       id: makeId(),
       name: name.trim(),
       contact: contact.trim(),
-      category: classifyMessage(cleanMessage, typeChoice),
+      category: classifyMessage(cleanMsg, typeChoice),
       urgency,
-      message: cleanMessage,
+      message: cleanMsg,
       status: "New",
       createdAt: Date.now()
     };
-    setItems((current) => [item, ...current]);
-    setName("");
-    setContact("");
-    setMessage("");
-    setTypeChoice("Auto");
-    setUrgency("Normal");
-    markJudgeStep("added");
-    markJudgeStep("reviewed");
-    setNotice("Request saved. It is now on the board with a category, a priority score, and a suggested reply.");
+    setItems(c => [item, ...c]);
+    setName(""); setContact(""); setMessage("");
+    setTypeChoice("Auto"); setUrgency("Normal");
+    markJudge("added"); markJudge("reviewed");
+    setActiveTab("New");
+    toast("Request saved to the board.", "📋");
   }
 
   function addSample(status: Status) {
-    const sample = sampleByStatus[status];
-    const item: HelpdeskItem = { ...sample, id: makeId(), status, createdAt: Date.now() };
-    setItems((current) => [item, ...current]);
-    markJudgeStep("added");
-    markJudgeStep("reviewed");
-    setNotice(`Sample request added to ${status}. Check its category, priority reason, and suggested reply.`);
+    const s = sampleByStatus[status];
+    setItems(c => [{ ...s, id: makeId(), status, createdAt: Date.now() }, ...c]);
+    markJudge("added"); markJudge("reviewed");
+    toast(`Sample added to ${status}.`, "✚");
   }
 
   function loadDemo() {
     setItems(demoItems());
     setJudgeSteps({ demoLoaded: true, added: false, reviewed: true, copied: false });
-    setNotice("Demo data loaded. Add one request, check a priority reason, then copy a suggested reply.");
+    toast("Demo data loaded — 6 requests across the board.", "🎉");
   }
 
   function clearBoard() {
-    const confirmed = window.confirm("Clear the whole board? This removes saved requests from this browser.");
-    if (!confirmed) return;
+    if (!window.confirm("Clear the whole board? This removes saved requests from this browser.")) return;
     setItems([]);
     setJudgeSteps({ demoLoaded: false, added: false, reviewed: false, copied: false });
-    setNotice("Board cleared. Add a request or load demo data when you are ready.");
+    toast("Board cleared.", "🗑");
   }
 
   function moveItem(id: string, status: Status) {
-    setItems((current) => current.map((item) => (item.id === id ? { ...item, status } : item)));
-    markJudgeStep("reviewed");
+    setItems(c => c.map(i => i.id === id ? { ...i, status } : i));
+    markJudge("reviewed");
   }
 
-  function nextStatus(status: Status): Status {
-    if (status === "New") return "In progress";
-    if (status === "In progress") return "Done";
-    if (status === "Waiting") return "In progress";
+  function nextStatus(s: Status): Status {
+    if (s === "New")        return "In progress";
+    if (s === "In progress")return "Done";
+    if (s === "Waiting")    return "In progress";
     return "Done";
   }
 
   async function copyText(text: string, label: string) {
     try {
       await navigator.clipboard.writeText(text);
-      markJudgeStep("copied");
-      setNotice(`${label} copied. Paste it into your reply channel when ready.`);
+      markJudge("copied");
+      toast(`${label} copied to clipboard.`, "📋");
     } catch {
-      setNotice("Copy was blocked by the browser. Select the reply text and copy it manually.");
+      toast("Copy blocked — select and copy manually.", "⚠");
     }
   }
 
   function exportCsv() {
     const blob = new Blob([itemsToCsv(visibleItems)], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "formstein-helpdesk.csv";
-    link.click();
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement("a");
+    a.href = url; a.download = "formstein-helpdesk.csv"; a.click();
     URL.revokeObjectURL(url);
-    setNotice("CSV export ready. The file includes priority scores and suggested replies.");
+    toast(`${visibleItems.length} rows exported.`, "📄");
   }
 
   async function importCsv(file: File) {
-    const text = await file.text();
+    const text     = await file.text();
     const imported = itemsFromCsv(text);
-    if (imported.length === 0) {
-      setNotice("No rows were found in that file. Check the file and try again.");
-      return;
-    }
-    setItems((current) => [...imported, ...current]);
-    markJudgeStep("added");
-    markJudgeStep("reviewed");
-    setNotice(`${imported.length} requests imported. Review the board and move each card as work starts.`);
+    if (imported.length === 0) { toast("No rows found in that file.", "⚠"); return; }
+    setItems(c => [...imported, ...c]);
+    markJudge("added"); markJudge("reviewed");
+    toast(`${imported.length} requests imported.`, "📥");
   }
 
   function createdLabel(createdAt: number): string {
-    const minutes = Math.max(0, Math.floor((Date.now() - createdAt) / 60000));
-    if (minutes < 1) return "Just now";
-    if (minutes < 60) return `${minutes} min ago`;
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${hours} hr ago`;
-    const days = Math.floor(hours / 24);
-    return `${days} day ago`;
+    const mins = Math.max(0, Math.floor((Date.now() - createdAt) / 60000));
+    if (mins < 1)   return "Just now";
+    if (mins < 60)  return `${mins}m ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24)   return `${hrs}h ago`;
+    return `${Math.floor(hrs / 24)}d ago`;
   }
 
   const judgeChecklist = [
-    { done: judgeSteps.demoLoaded, text: "Load demo data" },
-    { done: judgeSteps.added, text: "Add a request" },
-    { done: judgeSteps.reviewed, text: "See category and priority reason" },
-    { done: judgeSteps.copied, text: "Copy a suggested reply" }
+    { done: judgeSteps.demoLoaded, text: "Load demo data"           },
+    { done: judgeSteps.added,      text: "Add a request"            },
+    { done: judgeSteps.reviewed,   text: "See category & priority"  },
+    { done: judgeSteps.copied,     text: "Copy a suggested reply"   }
   ];
 
+  /* ── Card renderer ── */
+  function renderCard(item: HelpdeskItem) {
+    const score = priorityScore(item);
+    const reply = suggestedReply(item);
+    return (
+      <article className="card" key={item.id}>
+        <div className="cardTop">
+          <span className="cardName">{item.name}</span>
+          <span className={`score ${scoreColorClass(score)}`}>{score}</span>
+        </div>
+        <div className="badgeRow">
+          <span className={`badge ${catClass[item.category]}`}>
+            {catEmoji[item.category]} {item.category}
+          </span>
+          <span className={`badge ${urgClass[item.urgency]}`}>{item.urgency}</span>
+          <span className="timeLabel">{createdLabel(item.createdAt)}</span>
+        </div>
+        <p className="cardContact">{item.contact}</p>
+        <p className="cardMessage">{item.message}</p>
+        <p className="reasonTag">⚡ {priorityReason(item)}</p>
+        <p className="replyBlock">{reply}</p>
+        <div className="cardActions">
+          <button className="primary" onClick={() => void copyText(reply, "Reply")}>Copy reply</button>
+          <button className="ghost"   onClick={() => moveItem(item.id, nextStatus(item.status))}>Move →</button>
+          <button className="ghost"   onClick={() => moveItem(item.id, "Waiting")}>Wait</button>
+          <button className="ghost"   onClick={() => moveItem(item.id, "Done")}>Done</button>
+        </div>
+      </article>
+    );
+  }
+
   return (
-    <main className="page">
-      <section className="hero">
-        <div>
-          <p className="eyebrow">Formstein Helpdesk</p>
-          <h1>One board for school requests, shop orders, and support messages.</h1>
-          <p className="lead">
-            Small teams often receive requests in many places. Formstein Helpdesk brings them into one calm board, sorts each request, sets priority, and suggests the next reply.
-          </p>
-          <div className="heroActions">
-            <button type="button" className="primaryLarge" onClick={loadDemo}>Try demo data</button>
-            <button type="button" className="ghost" onClick={exportCsv}>Export CSV</button>
-            <button type="button" className="ghost" onClick={() => fileRef.current?.click()}>Import CSV</button>
-            <input
-              ref={fileRef}
-              className="hiddenInput"
-              type="file"
-              accept=".csv,text/csv"
-              aria-label="Import CSV file"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) void importCsv(file);
-                event.target.value = "";
-              }}
-            />
+    <>
+      {/* ── Toasts ── */}
+      <div className="toastWrap" aria-live="polite">
+        {toasts.map(t => (
+          <div key={t.id} className={`toast${t.leaving ? " leaving" : ""}`}>
+            <span className="toastIcon">{t.icon}</span>
+            {t.text}
           </div>
-          <p className="heroNote">No login is needed. Data is saved in this browser for testing.</p>
-        </div>
-        <div className="stats" aria-label="Board summary">
-          <div><strong>{stats.total}</strong><span>Total requests</span></div>
-          <div><strong>{stats.high}</strong><span>High priority</span></div>
-          <div><strong>{stats.waiting}</strong><span>Waiting</span></div>
-          <div><strong>{stats.done}</strong><span>Done</span></div>
-        </div>
-      </section>
+        ))}
+      </div>
 
-      <section className="judgePanel" aria-label="Judge mode">
-        <div>
-          <p className="sectionLabel">Judge mode</p>
-          <h2>Test the full flow in three minutes.</h2>
-          <p>Start with demo data, add one request, read the priority reason on a card, then copy a suggested reply.</p>
-        </div>
-        <ol className="checklist">
-          {judgeChecklist.map((step) => (
-            <li key={step.text} className={step.done ? "doneStep" : ""}>
-              <span aria-hidden="true">{step.done ? "✓" : "○"}</span>
-              {step.text}
-            </li>
-          ))}
-        </ol>
-        <button type="button" onClick={loadDemo}>Start judge mode</button>
-      </section>
+      <main className="page">
+        {/* ── Topbar ── */}
+        <nav className="topbar">
+          <div className="topbarBrand">
+            <span className="topbarLogo" aria-hidden="true">F</span>
+            <span className="topbarName">Formstein <span>Helpdesk</span></span>
+          </div>
+          <div className="topbarRight">
+            <button
+              className="themeToggle"
+              onClick={() => setDarkMode(d => !d)}
+              aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+            >
+              {darkMode ? "☀ Light" : "☾ Dark"}
+            </button>
+          </div>
+        </nav>
 
-      <p className="notice" role="status">{notice}</p>
+        {/* ── Hero ── */}
+        <section className="hero" aria-label="Hero">
+          <div className="heroInner">
+            <div>
+              <p className="heroEyebrow">Formstein Helpdesk</p>
+              <h1 className="heroHeadline">
+                One board for every<br />
+                <em>request your team receives.</em>
+              </h1>
+              <p className="heroSub">
+                School notes, shop orders, and support messages — classified, scored, and ready to reply in seconds.
+              </p>
+              <div className="heroActions">
+                <button className="primaryLarge" onClick={loadDemo}>🎉 Try demo data</button>
+                <button className="ghost"        onClick={exportCsv}>↓ Export CSV</button>
+                <button className="ghost"        onClick={() => fileRef.current?.click()}>↑ Import CSV</button>
+                <input
+                  ref={fileRef}
+                  className="hiddenInput"
+                  type="file"
+                  accept=".csv,text/csv"
+                  aria-label="Import CSV file"
+                  onChange={e => {
+                    const f = e.target.files?.[0];
+                    if (f) void importCsv(f);
+                    e.target.value = "";
+                  }}
+                />
+              </div>
+              <p className="heroNote">No login needed · Data saved in this browser</p>
 
-      <section className="layout">
-        <div className="boardWrap">
-          <div className="toolbar">
+              {/* How it works */}
+              <div className="howItWorks" aria-label="How it works">
+                <div className="howStep">
+                  <span className="howNum">1</span>
+                  <div>
+                    <strong>Add a request</strong>
+                    <p>Fill in name, contact, urgency, and message.</p>
+                  </div>
+                </div>
+                <div className="howStep">
+                  <span className="howNum">2</span>
+                  <div>
+                    <strong>Auto-classified</strong>
+                    <p>Category, priority score, and reason set instantly.</p>
+                  </div>
+                </div>
+                <div className="howStep">
+                  <span className="howNum">3</span>
+                  <div>
+                    <strong>Reply and move</strong>
+                    <p>Copy the suggested reply, then move the card forward.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Stats */}
+            <div className="statsGrid" aria-label="Board summary">
+              <div className="statCard">
+                <div className="statIcon">📋</div>
+                <strong>{stats.total}</strong>
+                <span>Total</span>
+              </div>
+              <div className="statCard">
+                <div className="statIcon">🔴</div>
+                <strong>{stats.high}</strong>
+                <span>High priority</span>
+              </div>
+              <div className="statCard">
+                <div className="statIcon">⏳</div>
+                <strong>{stats.waiting}</strong>
+                <span>Waiting</span>
+              </div>
+              <div className="statCard">
+                <div className="statIcon">✅</div>
+                <strong>{stats.done}</strong>
+                <span>Done</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ── Judge panel ── */}
+        <section className="judgePanel" aria-label="Judge mode">
+          <div>
+            <p className="judgeSectionLabel">Judge mode</p>
+            <h2>Test the full flow in three minutes.</h2>
+            <p>Load demo data, add one request, check the priority reason, then copy a suggested reply.</p>
+          </div>
+          <ol className="checklist">
+            {judgeChecklist.map(step => (
+              <li key={step.text} className={step.done ? "doneStep" : ""}>
+                <span className="checkIcon" aria-hidden="true">{step.done ? "✓" : ""}</span>
+                {step.text}
+              </li>
+            ))}
+          </ol>
+          <button className="primary" onClick={loadDemo}>Start judge mode</button>
+        </section>
+
+        {/* ── Main layout ── */}
+        <div className="layout">
+          <div className="boardWrap">
+            {/* Toolbar */}
+            <div className="toolbar">
+              <div className="searchWrap">
+                <span className="searchIcon" aria-hidden="true">⌕</span>
+                <input
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder="Search name, message, status…"
+                  aria-label="Search requests"
+                />
+              </div>
+              <div className="filterSelect">
+                <select
+                  value={categoryFilter}
+                  onChange={e => setCategoryFilter(e.target.value as Category | "All")}
+                  aria-label="Filter by category"
+                >
+                  <option value="All">All categories</option>
+                  {categories.map(c => <option key={c} value={c}>{catEmoji[c]} {c}</option>)}
+                </select>
+              </div>
+              <a className="templateLink" href="#templates">↓ Templates</a>
+            </div>
+
+            {/* Mobile column tabs */}
+            <div className="mobileTabs" role="tablist" aria-label="Board columns">
+              {statuses.map(s => {
+                const count = visibleItems.filter(i => i.status === s).length;
+                return (
+                  <button
+                    key={s}
+                    role="tab"
+                    aria-selected={activeTab === s}
+                    className={`mobileTab${activeTab === s ? " active" : ""}`}
+                    onClick={() => setActiveTab(s)}
+                  >
+                    <span className={`columnDot ${statusDotClass[s]}`} style={{ display: "inline-block" }} />
+                    {s} {count > 0 && <span>({count})</span>}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Board */}
+            <div className="board" aria-label="Helpdesk board">
+              {statuses.map(status => {
+                const colItems = visibleItems.filter(i => i.status === status);
+                return (
+                  <section
+                    key={status}
+                    className={`column${activeTab !== status ? " mobileHidden" : ""}`}
+                    aria-label={`${status} column`}
+                  >
+                    <div className="columnHeader">
+                      <span className={`columnDot ${statusDotClass[status]}`} aria-hidden="true" />
+                      <span className="columnTitle">{status}</span>
+                      <span className="columnCount">{colItems.length}</span>
+                    </div>
+                    {colItems.length === 0 && (
+                      <div className="emptyState">
+                        <span className="emptyEmoji" aria-hidden="true">＋</span>
+                        <p>Nothing here yet.</p>
+                        <button className="ghost" onClick={() => addSample(status)}>Add sample</button>
+                      </div>
+                    )}
+                    {colItems.map(renderCard)}
+                  </section>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* ── Intake panel ── */}
+          <form className="panel intakePanel" onSubmit={addItem} aria-label="Add a request">
+            <p className="sectionLabel">Public intake</p>
+            <p className="panelTitle">Add a request</p>
             <label>
-              Search
-              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, message, or status" />
+              <span className="labelText">Name</span>
+              <input value={name}    onChange={e => setName(e.target.value)}    placeholder="Full name" />
             </label>
             <label>
-              Category
-              <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value as Category | "All")}>
-                <option value="All">All categories</option>
-                {categories.map((category) => (
-                  <option key={category} value={category}>{category}</option>
-                ))}
+              <span className="labelText">Contact</span>
+              <input value={contact} onChange={e => setContact(e.target.value)} placeholder="Email or phone" />
+            </label>
+            <label>
+              <span className="labelText">Request type</span>
+              <select value={typeChoice} onChange={e => setTypeChoice(e.target.value as TypeChoice)}>
+                <option value="Auto">Auto classify</option>
+                {categories.map(c => <option key={c} value={c}>{catEmoji[c]} {c}</option>)}
               </select>
             </label>
-            <a className="templateLink" href="#templates">Reply templates</a>
-          </div>
-
-          <div className="board" aria-label="Helpdesk board">
-            {statuses.map((status) => {
-              const columnItems = visibleItems.filter((item) => item.status === status);
-              return (
-                <section className="column" key={status} aria-label={`${status} column`}>
-                  <h2>{status}<span>{columnItems.length}</span></h2>
-                  {columnItems.length === 0 ? (
-                    <div className="emptyState">
-                      <span className="emptyIcon" aria-hidden="true">+</span>
-                      <p>No requests here yet.</p>
-                      <button type="button" className="ghost" onClick={() => addSample(status)}>Add sample request</button>
-                    </div>
-                  ) : null}
-                  {columnItems.map((item) => (
-                    <article className="card" key={item.id}>
-                      <div className="cardTop">
-                        <strong>{item.name}</strong>
-                        <span className="score">{priorityScore(item)}</span>
-                      </div>
-                      <div className="badgeRow">
-                        <span className="badge categoryBadge">{item.category}</span>
-                        <span className={`badge urgencyBadge urgency${item.urgency}`}>{item.urgency}</span>
-                        <span className="timeLabel">{createdLabel(item.createdAt)}</span>
-                      </div>
-                      <p className="meta">{item.contact}</p>
-                      <p>{item.message}</p>
-                      <p className="reasonTag">{priorityReason(item)}</p>
-                      <p className="reply">{suggestedReply(item)}</p>
-                      <div className="cardActions">
-                        <button type="button" onClick={() => void copyText(suggestedReply(item), "Suggested reply")}>Copy suggested reply</button>
-                        <button type="button" className="ghost" onClick={() => moveItem(item.id, nextStatus(item.status))}>Move next</button>
-                        <button type="button" className="ghost" onClick={() => moveItem(item.id, "Waiting")}>Waiting</button>
-                        <button type="button" className="ghost" onClick={() => moveItem(item.id, "Done")}>Done</button>
-                      </div>
-                    </article>
-                  ))}
-                </section>
-              );
-            })}
-          </div>
+            <label>
+              <span className="labelText">Urgency</span>
+              <select value={urgency} onChange={e => setUrgency(e.target.value as Urgency)}>
+                {urgencies.map(u => <option key={u} value={u}>{u}</option>)}
+              </select>
+            </label>
+            <label>
+              <span className="labelText">Message</span>
+              <textarea
+                value={message}
+                onChange={e => setMessage(e.target.value)}
+                placeholder="Describe the request in plain words"
+                rows={5}
+              />
+            </label>
+            <button type="submit" className="primary" style={{ width: "100%", marginBottom: ".5rem" }}>
+              Save request
+            </button>
+            <hr className="panelDivider" />
+            <button type="button" className="ghost dangerGhost" style={{ width: "100%" }} onClick={clearBoard}>
+              Clear board
+            </button>
+            <p className="hint" style={{ marginTop: ".75rem" }}>
+              CSV import accepts: name, contact, category, urgency, message, status.
+            </p>
+          </form>
         </div>
 
-        <form className="panel intakePanel" onSubmit={addItem}>
-          <p className="sectionLabel">Public intake</p>
-          <h2>Add a request</h2>
-          <label>
-            Name
-            <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Your name" />
-          </label>
-          <label>
-            Contact
-            <input value={contact} onChange={(event) => setContact(event.target.value)} placeholder="Email or phone" />
-          </label>
-          <label>
-            Request type
-            <select value={typeChoice} onChange={(event) => setTypeChoice(event.target.value as TypeChoice)}>
-              <option value="Auto">Auto classify</option>
-              {categories.map((category) => (
-                <option key={category} value={category}>{category}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Urgency
-            <select value={urgency} onChange={(event) => setUrgency(event.target.value as Urgency)}>
-              {urgencies.map((entry) => (
-                <option key={entry} value={entry}>{entry}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Message
-            <textarea value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Write the request in simple words" rows={5} />
-          </label>
-          <button type="submit">Save request</button>
-          <button type="button" className="ghost dangerGhost" onClick={clearBoard}>Clear board</button>
-          <p className="hint">CSV columns can be name, contact, category, urgency, message, and status.</p>
-          <p className="hint">Data is saved in this browser. Clear board asks before removing saved requests.</p>
-        </form>
-      </section>
+        {/* ── Reply templates ── */}
+        <section className="panel templates" id="templates" aria-label="Reply templates">
+          <p className="sectionLabel">Fast replies</p>
+          <p className="panelTitle">Reply templates</p>
+          <div className="templateGrid">
+            {categories.map(cat => (
+              <article className="templateCard" key={cat}>
+                <h3>{catEmoji[cat]} {cat}</h3>
+                <p>{replyTemplates[cat]}</p>
+                <button className="ghost" onClick={() => void copyText(replyTemplates[cat], `${cat} template`)}>
+                  Copy template
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
 
-      <section className="panel templates" id="templates">
-        <p className="sectionLabel">Fast replies</p>
-        <h2>Reply templates</h2>
-        <div className="templateGrid">
-          {categories.map((category) => (
-            <article key={category}>
-              <h3>{category}</h3>
-              <p>{replyTemplates[category]}</p>
-              <button type="button" className="ghost" onClick={() => void copyText(replyTemplates[category], `${category} template`)}>Copy template</button>
+        {/* ── Built with Kiro ── */}
+        <section className="panel kiroPanel" aria-label="Built with Kiro">
+          <p className="sectionLabel">Built with Kiro</p>
+          <p className="panelTitle">Specs, steering, and hooks kept the build focused.</p>
+          <div className="kiroGrid">
+            <article className="kiroCard">
+              <div className="kiroCardIcon">📐</div>
+              <h3>Specs</h3>
+              <p>The .kiro specs define the intake form, board columns, priority score, reply templates, CSV tools, and demo data. The spec drove the order of work.</p>
             </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="panel kiroPanel">
-        <p className="sectionLabel">Built with Kiro</p>
-        <h2>Specs, steering, and hooks kept the build focused.</h2>
-        <div className="kiroGrid">
-          <article>
-            <h3>Specs</h3>
-            <p>The .kiro specs describe the intake form, board columns, priority score, reply templates, CSV tools, and demo data.</p>
-          </article>
-          <article>
-            <h3>Steering</h3>
-            <p>Steering notes keep the app simple, honest, and easy to test with no login and no heavy setup.</p>
-          </article>
-          <article>
-            <h3>Hooks</h3>
-            <p>Hook notes remind the builder to check the spec and run tests after changes, so features stay working.</p>
-          </article>
-        </div>
-      </section>
-    </main>
+            <article className="kiroCard">
+              <div className="kiroCardIcon">🧭</div>
+              <h3>Steering</h3>
+              <p>Steering notes keep the app simple, honest, and easy to test — no login, no heavy setup, calm and readable on every screen.</p>
+            </article>
+            <article className="kiroCard">
+              <div className="kiroCardIcon">🪝</div>
+              <h3>Hooks</h3>
+              <p>Two active agent hooks: one reminds the builder to run typecheck after saving logic files; one checks tasks.md stays in sync when a spec changes.</p>
+            </article>
+          </div>
+        </section>
+      </main>
+    </>
   );
 }
