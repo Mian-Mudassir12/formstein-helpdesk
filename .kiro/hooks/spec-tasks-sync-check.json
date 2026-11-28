@@ -3,6 +3,7 @@
   "hooks": [
     {
       "name": "Spec tasks sync check",
+      "enabled": true,
       "trigger": "PostFileSave",
       "description": "After saving a spec file, check that tasks.md still reflects the current feature set",
       "matcher": "\\.kiro/specs/.*\\.(md)$",
