@@ -129,6 +129,17 @@ export default function Home() {
 
   const fileRef = useRef<HTMLInputElement | null>(null);
 
+  /* ── Esc closes any open drawer ── */
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      if (formOpen) setFormOpen(false);
+      if (tmplOpen) setTmplOpen(false);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [formOpen, tmplOpen]);
+
   /* ── Theme ── */
   useEffect(() => {
     if (window.localStorage.getItem(THEME_KEY) === "dark") setDarkMode(true);
