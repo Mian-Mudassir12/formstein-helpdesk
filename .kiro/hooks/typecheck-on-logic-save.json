@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Typecheck on logic save",
+      "trigger": "PostFileSave",
+      "description": "After saving page.tsx or helpdesk.ts, prompt to run typecheck",
+      "matcher": "(app/page\\.tsx|lib/helpdesk\\.ts)$",
+      "action": {
+        "type": "agent",
+        "prompt": "The user just saved a core logic file (app/page.tsx or lib/helpdesk.ts). Remind them to run `npm run typecheck` and confirm it passes before committing. Do not make any code changes."
+      }
+    }
+  ]
+}

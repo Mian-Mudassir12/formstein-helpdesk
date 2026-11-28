@@ -24,7 +24,12 @@ Small teams that handle school absence notes, furniture shop orders, and custome
 
 **Steering** files in `.kiro/steering/` kept the build focused. `product.md` kept the UI calm and honest. `tech.md` required TypeScript, local browser storage, and a passing production build before submission. `structure.md` defined where logic lives versus where UI lives.
 
-**Hooks** in `.kiro/hooks/` serve as reminders. `spec-check.md` prompts a comparison against the requirements before shipping. `test-on-save.md` prompts type and build checks after logic changes.
+**Hooks** in `.kiro/hooks/` automate quality checks during development. Two real agent hooks are active:
+
+- `typecheck-on-logic-save.json` — fires on `PostFileSave` whenever `app/page.tsx` or `lib/helpdesk.ts` is saved. It prompts the agent to remind the developer to run `npm run typecheck` before committing.
+- `spec-tasks-sync-check.json` — fires on `PostFileSave` whenever any file under `.kiro/specs/` is saved. It prompts the agent to compare the changed spec against `tasks.md` and report any requirement or design point that has no corresponding task.
+
+Two earlier markdown notes (`spec-check.md`, `test-on-save.md`) remain as human-readable companions describing the intent behind each hook.
 
 ## Run locally
 
@@ -54,6 +59,8 @@ Columns: `name`, `contact`, `category`, `urgency`, `message`, `status`
 Category, urgency, and status can be left blank. The app classifies the message automatically and uses safe defaults.
 
 ## Judge test checklist (3 minutes)
+
+See [DEMO.md](DEMO.md) for the full timed script.
 
 1. Open https://formstein-helpdesk.vercel.app in a fresh browser tab.
 2. Click **Try demo data**. Six requests load across the board columns. The Judge mode checklist marks step 1 done.

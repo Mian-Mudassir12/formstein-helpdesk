@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Spec tasks sync check",
+      "trigger": "PostFileSave",
+      "description": "After saving a spec file, check that tasks.md still reflects the current feature set",
+      "matcher": "\\.kiro/specs/.*\\.(md)$",
+      "action": {
+        "type": "agent",
+        "prompt": "The user just saved a spec file under .kiro/specs/. Compare the updated spec against .kiro/specs/formstein-helpdesk/tasks.md and check whether tasks.md still covers every requirement and design decision in the changed file. If any requirement or design point has no corresponding task, list the gap clearly. Do not add tasks automatically — only report what is out of sync so the user can decide."
+      }
+    }
+  ]
+}
