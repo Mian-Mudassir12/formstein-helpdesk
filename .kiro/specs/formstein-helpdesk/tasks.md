@@ -10,3 +10,4 @@
 8. Add reply templates and board summary counts.
 9. Run type checking and the production build.
 10. Prepare the demo script and submission checklist.
+11. Improve judge flow with a large demo action, a judge checklist, priority reasons, clear empty states, mobile snap columns, and a Built with Kiro section.

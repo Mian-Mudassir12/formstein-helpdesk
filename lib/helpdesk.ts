@@ -51,6 +51,19 @@ export function priorityScore(item: HelpdeskItem, now = Date.now()): number {
   return Math.min(100, score);
 }
 
+export function priorityReason(item: HelpdeskItem, now = Date.now()): string {
+  const text = item.message.toLowerCase();
+  const reasons: string[] = [`${item.urgency} urgency`, `${item.category} type`];
+  if (text.includes("urgent") || text.includes("today") || text.includes("emergency")) reasons.push("time keyword");
+  if (text.includes("blocked") || text.includes("failed") || text.includes("not working")) reasons.push("blocked keyword");
+  if (text.includes("payment")) reasons.push("payment keyword");
+  if (text.includes("exam")) reasons.push("exam keyword");
+  const ageHours = Math.max(0, Math.floor((now - item.createdAt) / 3600000));
+  if (ageHours >= 1) reasons.push(`waiting ${ageHours} hr`);
+  if (item.status === "Done") return "Done status keeps score low";
+  return reasons.join(", ");
+}
+
 export function suggestedReply(item: HelpdeskItem): string {
   const firstName = item.name.trim().split(" ")[0] || "there";
   if (item.category === "School") {
